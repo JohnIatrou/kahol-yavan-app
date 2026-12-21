@@ -17,6 +17,9 @@ import 'api.dart';
 
 enum DownloadState { waiting, downloading, done, failed }
 
+/// The same kind of name the app's player (ExoPlayer) sends with the stream.
+const kDownloadAgent = 'just_audio/1 (Linux;Android) ExoPlayerLib/2.19.1';
+
 /// One episode or playlist kept on the phone.
 class Download {
   Download({required this.key, required this.episode, required this.added, this.state = DownloadState.waiting, this.bytes = 0, this.total = 0});
@@ -25,6 +28,9 @@ class Download {
   final Episode episode;
   final DateTime added;
   DownloadState state;
+
+  /// Why it failed, shown under it: "403", "no connection"…
+  String error = '';
   int bytes;
   int total;
 
@@ -79,7 +85,10 @@ class Downloads extends ChangeNotifier {
   List<Download> get items => _items.values.toList()..sort((a, b) => b.added.compareTo(a.added));
   List<Download> get done => items.where((d) => d.done).toList();
   int get usedBytes => done.fold(0, (n, d) => n + d.bytes);
-  bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS || testing);
+
+  @visibleForTesting
+  static bool testing = false;
 
   static String keyOf(Episode e) => e.version.isEmpty ? e.audio : '${e.audio}#${e.version}';
 
@@ -107,7 +116,10 @@ class Downloads extends ChangeNotifier {
         if (f.path.endsWith('.part')) await f.delete();
       }
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Downloads: no storage: $e');
+      _ready = false; // Try again on the next download.
+    }
   }
 
   static Future<Uint8List> _loadKey() async {
@@ -131,10 +143,15 @@ class Downloads extends ChangeNotifier {
   /// Starts downloading [e]; two at a time, the rest wait their turn.
   Future<void> add(Episode e) async {
     await init();
-    if (_dir == null || !e.playable) return;
+    if (!e.playable) return;
     final key = keyOf(e);
     final had = _items[key];
     if (had != null && (had.done || had.busy)) return;
+    if (_dir == null || _key == null) {
+      _items[key] = Download(key: key, episode: e, added: DateTime.now(), state: DownloadState.failed)..error = 'אין גישה לאחסון בנייד';
+      notifyListeners();
+      return;
+    }
     _items[key] = Download(key: key, episode: e, added: DateTime.now());
     _queue.add(key);
     notifyListeners();
@@ -161,8 +178,12 @@ class Downloads extends ChangeNotifier {
     try {
       d.state = DownloadState.downloading;
       notifyListeners();
-      final res = await client.send(http.Request('GET', Uri.parse(d.episode.audio)));
-      if (res.statusCode != 200) throw HttpException('${res.statusCode}');
+      // The site sits behind Cloudflare, which can turn away a client that names itself "Dart"; ask as the app's
+      // own player does, which the site serves.
+      final req = http.Request('GET', Uri.parse(d.episode.audio))
+        ..headers.addAll({'User-Agent': kDownloadAgent, 'Accept': '*/*'});
+      final res = await client.send(req);
+      if (res.statusCode != 200) throw HttpException('קוד ${res.statusCode}');
       d.total = res.contentLength ?? 0;
       out = part.openWrite();
       var at = 0;
@@ -193,13 +214,20 @@ class Downloads extends ChangeNotifier {
       await out?.close();
       if (await part.exists()) await part.delete();
       _items.remove(d.key);
-    } catch (_) {
+    } catch (e) {
       await out?.close();
       if (await part.exists()) await part.delete();
       if (_cancel.remove(d.key) == true) {
         _items.remove(d.key);
       } else {
         d.state = DownloadState.failed;
+        d.error = switch (e) {
+          HttpException(:final message) => message,
+          SocketException() => 'אין חיבור',
+          FileSystemException(:final message) => 'שמירה: $message',
+          _ => '$e'.split('\n').first,
+        };
+        debugPrint('Download failed: ${d.episode.audio}: $e');
       }
     } finally {
       _clients.remove(d.key);

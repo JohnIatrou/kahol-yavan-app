@@ -246,7 +246,7 @@ class _DownloadTile extends StatelessWidget {
       DownloadState.done => [fmtBytes(d.bytes), if (e.duration > 0) fmtDuration(Duration(seconds: e.duration.round()))].join(' · '),
       DownloadState.downloading => d.total > 0 ? 'מוריד… ${(d.progress * 100).round()}% מתוך ${fmtBytes(d.total)}' : 'מוריד…',
       DownloadState.waiting => 'ממתין להורדה',
-      DownloadState.failed => 'ההורדה נכשלה. לחצו לנסות שוב.',
+      DownloadState.failed => 'ההורדה נכשלה${d.error.isNotEmpty ? ' (${d.error})' : ''}. לחצו לנסות שוב.',
     };
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
