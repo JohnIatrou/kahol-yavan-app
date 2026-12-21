@@ -86,6 +86,7 @@ class _TvRowState extends State<TvRow> {
       return;
     }
     _inside = true;
+    _showWholeRow();
     if (i == _last) return;
     final target = _slots[_last]?.descendants.where((n) => n.canRequestFocus && !n.skipTraversal).firstOrNull;
     if (target == null || target.context == null) {
@@ -94,6 +95,15 @@ class _TvRowState extends State<TvRow> {
     }
     target.requestFocus();
     Scrollable.ensureVisible(target.context!, alignment: 0.5, duration: const Duration(milliseconds: 200));
+  }
+
+  /// Scrolls the page so the whole row shows, its title and the cards' tops too, and the last row all the way down:
+  /// on its own the page scrolls only as far as the focused card, and cuts the rest of the row off.
+  void _showWholeRow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(context, alignment: 0.5, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    });
   }
 
   @override

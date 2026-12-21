@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/plus.dart';
 import '../widgets/news.dart';
 import 'archive_screen.dart';
 import 'live_screen.dart';
@@ -28,10 +29,13 @@ class MobileHomeState extends State<MobileHome> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
-        title: const Row(children: [
-          StationLogo(size: 34),
-          SizedBox(width: 10),
-          Text('רדיו כחול יוון', style: TextStyle(fontWeight: FontWeight.w900)),
+        // The station's "כחול יוון +" logo, as on the TV.
+        title: Row(children: [
+          Image.asset('assets/brand/kahol-yavan-logo.png', height: 34, filterQuality: FilterQuality.medium),
+          const SizedBox(width: 3),
+          const PlusBadge(width: 28, every: Duration(seconds: 20)),
+          const SizedBox(width: 10),
+          const Flexible(child: Text('כחול יוון פלוס', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w900))),
         ]),
         actions: [
           ListenableBuilder(

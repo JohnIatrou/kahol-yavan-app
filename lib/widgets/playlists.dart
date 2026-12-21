@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import 'common.dart';
+import 'downloads_ui.dart';
 
 /// The colours of each playlist style (design B: a card in its own colour, the logo, the name in a white frame).
 const _styles = <String, (Color, Color)>{
@@ -99,11 +100,14 @@ class _PlaylistsStripState extends State<PlaylistsStrip> with PlaylistsLoader {
           padding: EdgeInsets.symmetric(horizontal: widget.inset),
           itemCount: playlists.length,
           separatorBuilder: (_, _) => const SizedBox(width: 12),
-          itemBuilder: (context, i) => InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => audio.toggleEpisode(playlists[i].episode),
-            child: PlaylistCard(playlist: playlists[i], size: 150),
-          ),
+          itemBuilder: (context, i) => Stack(children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => audio.toggleEpisode(playlists[i].episode),
+              child: PlaylistCard(playlist: playlists[i], size: 150),
+            ),
+            PositionedDirectional(top: 6, end: 6, child: DownloadButton(episode: playlists[i].episode, size: 30, onDark: true)),
+          ]),
         ),
       ),
     ]);
@@ -135,11 +139,14 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> with PlaylistsLoader 
                 crossAxisSpacing: 14,
                 children: [
                   for (final p in playlists)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(22 * size / 205),
-                      onTap: () => audio.toggleEpisode(p.episode),
-                      child: PlaylistCard(playlist: p, size: size),
-                    ),
+                    Stack(children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(22 * size / 205),
+                        onTap: () => audio.toggleEpisode(p.episode),
+                        child: PlaylistCard(playlist: p, size: size),
+                      ),
+                      PositionedDirectional(top: 8, end: 8, child: DownloadButton(episode: p.episode, size: 34, onDark: true)),
+                    ]),
                 ],
               );
       }),

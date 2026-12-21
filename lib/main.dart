@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -8,6 +10,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'api.dart';
 import 'audio.dart';
 import 'config.dart';
+import 'downloads.dart';
 import 'mobile/archive_screen.dart';
 import 'mobile/home.dart';
 import 'push.dart';
@@ -33,6 +36,7 @@ Future<void> main() async {
   if (tv) {
     await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   }
+  if (!tv) unawaited(Downloads.instance.init());
   final state = AppState(Api(), audio);
   final push = Push();
   runApp(RadioApp(state: state, push: push, tv: tv));

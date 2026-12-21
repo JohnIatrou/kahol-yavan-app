@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/downloads_ui.dart';
 import '../widgets/playlists.dart';
 
 void playOrOpen(BuildContext context, Episode e) {
@@ -26,6 +27,7 @@ class ArchiveScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: st,
       builder: (context, _) => CustomScrollView(slivers: [
+        const SliverPadding(padding: EdgeInsets.fromLTRB(16, 12, 16, 4), sliver: SliverToBoxAdapter(child: OfflineHint())),
         const SliverPadding(
           padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
           sliver: SliverToBoxAdapter(child: Text('התכניות', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900))),
@@ -202,6 +204,7 @@ class EpisodeTile extends StatelessWidget {
                 ],
               ]),
             ),
+            if (e.playable) ...[const SizedBox(width: 6), DownloadButton(episode: e, size: 40)],
           ]),
         ),
       ),
@@ -278,6 +281,7 @@ class _ArchiveCard extends StatelessWidget {
               decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
               child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30),
             ),
+            PositionedDirectional(top: 6, end: 6, child: DownloadButton(episode: e, size: 32, onDark: true)),
           ]),
           const SizedBox(height: 6),
           Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),

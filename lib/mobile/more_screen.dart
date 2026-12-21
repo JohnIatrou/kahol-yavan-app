@@ -5,6 +5,7 @@ import '../config.dart';
 import '../push.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/downloads_ui.dart';
 import '../widgets/playlists.dart';
 import 'chat_screen.dart';
 
@@ -21,13 +22,22 @@ class MoreScreen extends StatelessWidget {
       Panel(
         title: 'האזנה',
         mark: Ly.sky,
-        child: _Row(
-          icon: Icons.queue_music,
-          color: Ly.sky,
-          title: 'פלייליסטים',
-          subtitle: 'שעה שקטה, שעה שמחה, השירים החדשים ועוד',
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlaylistsScreen())),
-        ),
+        child: Column(children: [
+          _Row(
+            icon: Icons.queue_music,
+            color: Ly.sky,
+            title: 'פלייליסטים',
+            subtitle: 'שעה שקטה, שעה שמחה, השירים החדשים ועוד',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlaylistsScreen())),
+          ),
+          _Row(
+            icon: Icons.download_for_offline_rounded,
+            color: Ly.fresh,
+            title: 'ההורדות שלי',
+            subtitle: 'האזנה בלי אינטרנט ובמצב טיסה',
+            onTap: () => openDownloads(context),
+          ),
+        ]),
       ),
       Panel(
         title: 'דברו איתנו',

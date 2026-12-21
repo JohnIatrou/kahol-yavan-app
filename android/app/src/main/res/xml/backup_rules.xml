@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Downloaded episodes stay on this phone: they are not copied to Google's backup. -->
+<full-backup-content>
+    <exclude domain="file" path="downloads/" />
+</full-backup-content>

@@ -255,7 +255,18 @@ class _TvLiveButton extends StatelessWidget {
       stream: audio.playbackState,
       builder: (context, snap) {
         final playing = audio.isLive && (snap.data?.playing ?? false);
-        return TvFocusable(
+        // Back up to the player: scroll to the very top, so the song's cover isn't cut off under the news line.
+        return Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onFocusChange: (v) {
+            if (!v) return;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              final pos = Scrollable.maybeOf(context)?.position;
+              if (pos != null && pos.pixels > 0) pos.animateTo(0, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+            });
+          },
+          child: TvFocusable(
           autofocus: true,
           radius: 60,
           onPressed: () => playing ? audio.pause() : audio.playLive(now: scope.state.studio.now, program: scope.state.studio.program),
@@ -265,6 +276,7 @@ class _TvLiveButton extends StatelessWidget {
             color: Ly.sky,
             alignment: Alignment.center,
             child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 56, color: Ly.night),
+          ),
           ),
         );
       },

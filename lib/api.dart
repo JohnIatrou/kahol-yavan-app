@@ -290,6 +290,9 @@ class Episode {
   /// The line written for this week's episode on the site (its excerpt); empty on older episodes.
   final String summary;
 
+  /// A playlist's day: the same playlist is a new recording every morning, so a download keeps the day it was made.
+  final String version;
+
   const Episode({
     required this.id,
     required this.title,
@@ -302,6 +305,7 @@ class Episode {
     required this.show,
     required this.link,
     this.summary = '',
+    this.version = '',
   });
 
   factory Episode.fromJson(Map<String, dynamic> j) => Episode(
@@ -316,7 +320,24 @@ class Episode {
         show: _i(j['show']),
         link: _s(j['link']),
         summary: _s(j['summary']).trim(),
+        version: _s(j['version']),
       );
+
+  /// Kept with a download, to show and play it without a connection.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'label': label,
+        'audio': audio,
+        'duration': duration,
+        'mixcloud': mixcloud,
+        'image': image,
+        'host': host,
+        'show': show,
+        'link': link,
+        'summary': summary,
+        'version': version,
+      };
 
   bool get playable => audio.isNotEmpty;
   String get picture => host.isNotEmpty ? host : image;
@@ -354,6 +375,7 @@ class Playlist {
         host: '',
         show: 0,
         link: '',
+        version: updated?.toIso8601String() ?? '',
       );
 }
 

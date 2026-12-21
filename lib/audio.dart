@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:just_audio/just_audio.dart';
 
 import 'api.dart';
 import 'config.dart';
+import 'downloads.dart';
 
 const kLiveId = 'live';
 const _kArchiveId = 'archive';
@@ -26,16 +28,25 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
       if (!isLive && _player.position > Duration.zero) _resumeAt = _player.position;
       _broadcast();
     }, onError: (Object _, StackTrace _) => _lost());
-    _player.playingStream.listen((_) => _broadcast());
+    _player.playingStream.listen((_) {
+      _checkRecovered();
+      _broadcast();
+    });
     _player.processingStateStream.listen((s) {
-      if (s == ProcessingState.ready && _player.playing) _recovered();
+      _checkRecovered();
       if (s == ProcessingState.completed) {
         // A live stream never ends on its own: the server dropped us.
         isLive ? _lost() : stop();
       }
       _broadcast();
     });
-    if (!kIsWeb) unawaited(_listenToOtherAudio());
+    if (!kIsWeb) {
+      unawaited(_listenToOtherAudio());
+      // Back in the app after a call or another app's audio took the sound: play on.
+      AppLifecycleListener(onResume: () {
+        if (_interrupted) unawaited(_resumeIfNoCall());
+      });
+    }
   }
 
   // Interruptions are handled here rather than by just_audio, so a live stream restarts from now after a call.
@@ -87,7 +98,13 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
     try {
       await _player.stop();
       if (mine != _switch) return;
-      await _player.setUrl(url, initialPosition: at);
+      // A downloaded episode plays from the phone, with no connection needed.
+      final local = item.id != kLiveId && _episode != null ? Downloads.instance.sourceFor(_episode!) : null;
+      if (local != null) {
+        await _player.setAudioSource(local, initialPosition: at);
+      } else {
+        await _player.setUrl(url, initialPosition: at);
+      }
       if (mine != _switch) return;
       unawaited(_player.play().catchError((Object _) => _lost()));
     } catch (_) {
@@ -114,6 +131,14 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
     final item = mediaItem.value;
     if (item == null) return;
     await _start(item, _url, at: isLive ? null : _resumeAt);
+  }
+
+  /// Sound again after a drop: the "no connection" notice and the spinner go away. setUrl gets the stream ready
+  /// before play() starts it, so this is checked both when it gets ready and when it starts playing.
+  void _checkRecovered() {
+    if (_player.playing && _player.processingState == ProcessingState.ready && (reconnecting.value || _attempt > 0)) {
+      _recovered();
+    }
   }
 
   void _recovered() {
@@ -147,8 +172,10 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   /// Calls and other apps' audio. A call or a voice message asks for the sound for a while and gives it back, and
-  /// the radio plays on when it does. An app that takes the sound for good (a video, another player) gives nothing
-  /// back, so the radio waits until no other audio has played for a few seconds and no call is on, then plays on.
+  /// the radio plays on when it does. An app that takes the sound for good (a video, Facebook, another player) gives
+  /// nothing back, and some phones don't give it back after a call either. So while it waits, the radio also checks
+  /// every 3 seconds, and plays on once no call is on and no other audio has played for 6 seconds, or as soon as the
+  /// listener comes back to the app with no call on.
   Future<void> _listenToOtherAudio() async {
     try {
       final session = await AudioSession.instance;
@@ -161,13 +188,14 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
               _player.setVolume(0.3);
             case AudioInterruptionType.pause:
             case AudioInterruptionType.unknown:
-              _interrupt(waitForQuiet: event.type == AudioInterruptionType.unknown);
+              _interrupt();
           }
         } else {
           switch (event.type) {
             case AudioInterruptionType.duck:
               _player.setVolume(1);
             case AudioInterruptionType.pause:
+              // The sound is ours again.
               if (_interrupted) _resumeAfterInterruption();
             case AudioInterruptionType.unknown:
               break;
@@ -177,7 +205,8 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
     } catch (_) {}
   }
 
-  void _interrupt({required bool waitForQuiet}) {
+  void _interrupt() {
+    if (_interrupted) return; // Already waiting for the sound to come back.
     if (!_want) return;
     final wasLive = isLive;
     _giveUp();
@@ -186,29 +215,45 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
     wasLive ? _player.stop() : _player.pause();
     _broadcast();
     _waitForQuiet?.cancel();
-    if (!waitForQuiet) return;
-    final am = AndroidAudioManager();
     var quiet = 0;
     var checks = 0;
     _waitForQuiet = Timer.periodic(const Duration(seconds: 3), (t) async {
-      // Give up after half an hour: by then the listener has moved on.
-      if (!_interrupted || ++checks > 600) {
+      // Give up after an hour: by then the listener has moved on.
+      if (!_interrupted || ++checks > 1200) {
         _endInterruption();
         return _broadcast();
       }
-      try {
-        final busy = await am.isMusicActive() || await am.getMode() != AndroidAudioHardwareMode.normal;
-        quiet = busy ? 0 : quiet + 1;
-        if (quiet >= 2) _resumeAfterInterruption();
-      } catch (_) {
-        _endInterruption();
-      }
+      quiet = await _otherAudioBusy() ? 0 : quiet + 1;
+      if (quiet >= 2 && _interrupted) _resumeAfterInterruption(takeBack: true);
     });
   }
 
-  void _resumeAfterInterruption() {
+  final _am = AndroidAudioManager();
+
+  /// A call is on (phone, WhatsApp…), or another app plays audio.
+  Future<bool> _otherAudioBusy({bool callsOnly = false}) async {
+    try {
+      if (await _am.getMode() != AndroidAudioHardwareMode.normal) return true;
+      return !callsOnly && await _am.isMusicActive();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _resumeIfNoCall() async {
+    if (!await _otherAudioBusy(callsOnly: true) && _interrupted) _resumeAfterInterruption(takeBack: true);
+  }
+
+  /// [takeBack]: the sound was not handed back, so drop the old claim on it first and ask again; the other app is
+  /// told to stop.
+  Future<void> _resumeAfterInterruption({bool takeBack = false}) async {
     _endInterruption();
-    play();
+    if (takeBack) {
+      try {
+        await (await AudioSession.instance).setActive(false);
+      } catch (_) {}
+    }
+    await play();
   }
 
   void _endInterruption() {

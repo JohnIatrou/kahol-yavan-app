@@ -75,6 +75,33 @@ void main() {
     state.dispose();
   });
 
+  testWidgets('TV: up to the player shows it whole, and down reaches the end of the page', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final state = await pumpApp(tester, tv: true);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    ScrollPosition page() => tester
+        .stateList<ScrollableState>(find.byType(Scrollable))
+        .firstWhere((s) => s.axisDirection == AxisDirection.down)
+        .position;
+
+    for (var i = 0; i < 12; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    expect(page().pixels, greaterThan(0));
+    expect(page().pixels, page().maxScrollExtent, reason: 'the last row shows all the way down');
+
+    for (var i = 0; i < 12; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+    }
+    expect(focusedText(tester), isEmpty, reason: 'back on the play button');
+    expect(page().pixels, 0, reason: 'the player shows whole, the cover is not cut off at the top');
+    state.dispose();
+  });
+
   testWidgets('Phone: every tab opens', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 2.6;

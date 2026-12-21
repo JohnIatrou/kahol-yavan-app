@@ -6,6 +6,7 @@ import '../config.dart';
 import '../schedule.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/downloads_ui.dart';
 import '../widgets/playlists.dart';
 import 'archive_screen.dart';
 import 'home.dart';
@@ -176,11 +177,18 @@ class LivePlayerCard extends StatelessWidget {
             ]),
           ),
         ],
-        if (st.offline)
+        if (st.offline) ...[
           const Padding(
             padding: EdgeInsets.only(top: 10),
-            child: Text('אין חיבור לאתר כרגע. השידור עדיין זמין.', textAlign: TextAlign.center, style: TextStyle(color: Ly.muted, fontSize: 12)),
+            child: Text('אין חיבור לאינטרנט כרגע.', textAlign: TextAlign.center, style: TextStyle(color: Ly.muted, fontSize: 12)),
           ),
+          // No internet: what was downloaded still plays.
+          Padding(padding: const EdgeInsets.only(top: 8), child: TextButton.icon(
+            onPressed: () => openDownloads(context),
+            icon: const Icon(Icons.download_done_rounded, color: Ly.fresh),
+            label: const Text('להאזנה למה שהורדתם', style: TextStyle(color: Ly.fresh, fontWeight: FontWeight.w800)),
+          )),
+        ],
       ]),
     );
   }
