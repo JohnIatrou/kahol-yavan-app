@@ -8,6 +8,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
@@ -78,6 +79,7 @@ class Downloads extends ChangeNotifier {
   Directory? _dir;
   Uint8List? _key;
   bool _ready = false;
+  String? _initError;
   int _running = 0;
   final _queue = <String>[];
 
@@ -99,10 +101,11 @@ class Downloads extends ChangeNotifier {
     if (_ready || !supported) return;
     _ready = true;
     try {
-      final base = await getApplicationSupportDirectory();
-      _dir = Directory('${base.path}/downloads');
-      await _dir!.create(recursive: true);
-      _key = await _loadKey();
+      final dir = Directory('${await _basePath()}/downloads');
+      await dir.create(recursive: true);
+      _key = await _loadKey(dir);
+      _dir = dir;
+      _initError = null;
       final index = File('${_dir!.path}/index.json');
       if (await index.exists()) {
         final list = jsonDecode(await index.readAsString()) as List;
@@ -118,17 +121,43 @@ class Downloads extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('Downloads: no storage: $e');
+      _initError = e.toString().split('\n').first;
       _ready = false; // Try again on the next download.
     }
   }
 
-  static Future<Uint8List> _loadKey() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString('downloads_key');
-    if (saved != null) return base64Decode(saved);
-    final r = Random.secure();
-    final k = Uint8List.fromList(List.generate(4096, (_) => r.nextInt(256)));
-    await prefs.setString('downloads_key', base64Encode(k));
+  static const _storage = MethodChannel('kahol/storage');
+
+  /// The app's private folder. On Android it comes straight from the app itself, so it works in the release build too.
+  static Future<String> _basePath() async {
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final p = await _storage.invokeMethod<String>('filesDir');
+        if (p != null && p.isNotEmpty) return p;
+      } catch (e) {
+        debugPrint('Downloads: native folder: $e');
+      }
+    }
+    return (await getApplicationSupportDirectory()).path;
+  }
+
+  /// The scrambling key lives beside the files (the folder is left out of backups), with the old saved copy as a fallback.
+  static Future<Uint8List> _loadKey(Directory dir) async {
+    final f = File('${dir.path}/.key');
+    if (await f.exists()) {
+      final k = await f.readAsBytes();
+      if (k.length == 4096) return k;
+    }
+    Uint8List? k;
+    try {
+      final saved = (await SharedPreferences.getInstance()).getString('downloads_key');
+      if (saved != null) k = base64Decode(saved);
+    } catch (_) {}
+    if (k == null || k.length != 4096) {
+      final r = Random.secure();
+      k = Uint8List.fromList(List.generate(4096, (_) => r.nextInt(256)));
+    }
+    await f.writeAsBytes(k, flush: true);
     return k;
   }
 
@@ -148,7 +177,7 @@ class Downloads extends ChangeNotifier {
     final had = _items[key];
     if (had != null && (had.done || had.busy)) return;
     if (_dir == null || _key == null) {
-      _items[key] = Download(key: key, episode: e, added: DateTime.now(), state: DownloadState.failed)..error = 'אין גישה לאחסון בנייד';
+      _items[key] = Download(key: key, episode: e, added: DateTime.now(), state: DownloadState.failed)..error = 'אין גישה לאחסון בנייד${_initError == null ? '' : ': $_initError'}';
       notifyListeners();
       return;
     }
