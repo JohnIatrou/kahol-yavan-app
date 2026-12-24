@@ -4,11 +4,14 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../api.dart';
+import '../config.dart';
+import '../lyrics.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/news.dart';
 import '../widgets/playlists.dart';
+import 'tv_lyrics_screen.dart';
 import 'tv_show_screen.dart';
 import 'tv_widgets.dart';
 
@@ -125,7 +128,10 @@ class _Hero extends StatelessWidget {
           _RecentColumn(songs: s.recent.take(5).toList()),
         ],
         const SizedBox(width: 24),
-        const _TvLiveButton(),
+        const Column(mainAxisSize: MainAxisSize.min, children: [
+          _TvLiveButton(),
+          if (kDemoLyrics) ...[SizedBox(height: 10), _LyricsButton()],
+        ]),
         ]),
         // The hosts and the next show across the whole player, under the recent songs too.
         Container(
@@ -282,6 +288,26 @@ class _TvLiveButton extends StatelessWidget {
       },
     );
   }
+}
+
+/// Opens the song's words with their translation (trial version only).
+class _LyricsButton extends StatelessWidget {
+  const _LyricsButton();
+
+  @override
+  Widget build(BuildContext context) => TvFocusable(
+        radius: 20,
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TvLyricsScreen(song: kDemoSong))),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          color: Ly.fresh,
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.translate, size: 18, color: Ly.night),
+            SizedBox(width: 6),
+            Text('תרגום', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Ly.night)),
+          ]),
+        ),
+      );
 }
 
 /// The daily playlists, right under the archive.

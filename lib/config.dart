@@ -5,6 +5,9 @@ const String kBaseUrl = String.fromEnvironment('BASE_URL', defaultValue: 'https:
 /// Force the TV layout (for checking it on a phone or in the browser).
 const bool kForceTv = bool.fromEnvironment('FORCE_TV');
 
+/// The trial of songs with a Hebrew translation on the TV, with a song written for it. Off in the store version.
+const bool kDemoLyrics = bool.fromEnvironment('DEMO_LYRICS');
+
 /// Build number of this version, compared with minBuild from the site.
 const int kBuild = int.fromEnvironment('BUILD_NUMBER', defaultValue: 18);
 
