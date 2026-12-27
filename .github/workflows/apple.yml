@@ -1,42 +1,111 @@
-# Builds the Apple apps: iPhone + iPad (Flutter, ios/) and Apple TV (SwiftUI, tvos/).
-# Both use the bundle id com.chagil.kaholYavanRadioApp, so they are one app in the App Store.
-# For now it only checks that both build; signing and the upload to TestFlight come next.
+# Builds the Apple apps of Radio Kahol Yavan: iPhone + iPad (Flutter, ios/) and Apple TV (SwiftUI, tvos/).
+# Both use the bundle id com.chagil.kaholYavanRadioApp, so they are one app in the App Store (id1585558940).
+# When ASC_KEY_P8 is set, both are signed and uploaded to App Store Connect (TestFlight); sending a version to
+# Apple's review is done by hand in App Store Connect.
+#
+# Secrets: ASC_KEY_P8  App Store Connect API key, the text of its .p8 file (the same key as the Leylot Yavan app).
+# Signing (tool/apple_signing.py) keeps its own private key encrypted with the .p8 in branch apple-signing.
 name: Apple
 
 on:
   push:
     branches: [main, apple-tv-draft]
-    paths: ['ios/**', 'tvos/**', 'lib/**', 'pubspec.*', '.github/workflows/apple.yml']
+    paths: ['ios/**', 'tvos/**', 'lib/**', 'pubspec.*', 'tool/apple_signing.py', '.github/workflows/apple.yml']
   workflow_dispatch:
 
+concurrency:
+  group: apple
+  cancel-in-progress: true
+
+env:
+  HAS_APPLE: ${{ secrets.ASC_KEY_P8 != '' }}
+  ASC_KEY_ID: RH6H243QWL
+  ASC_ISSUER_ID: 72e681cc-c11e-4331-855e-8339b7d14aab
+
 jobs:
-  iphone:
+  key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_APPLE == 'true'
+      - name: Check the App Store Connect key
+        if: env.HAS_APPLE == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q "pyjwt[crypto]" requests
+          "$RUNNER_TEMP/py/bin/python" tool/apple_signing.py --check
+
+  build:
+    needs: key
     runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: write # keeps the encrypted signing key (branch apple-signing)
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
+
+      # Apple needs a higher build number on every upload.
+      - run: echo "BUILD_NUMBER=$((200 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.7
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign --build-number=$((100 + GITHUB_RUN_NUMBER))
+      - run: brew install xcodegen && (cd tvos && xcodegen generate)
 
-  apple-tv:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-      - run: brew install xcodegen
-      - run: cd tvos && xcodegen generate
-      - name: Build for the Apple TV simulator
+      - name: Build, not signed
+        if: env.HAS_APPLE != 'true'
+        run: |
+          echo "::warning::No ASC_KEY_P8: the builds are checked, but not signed or uploaded."
+          flutter build ios --release --no-codesign --build-number=$BUILD_NUMBER
+          cd tvos && xcodebuild -project KaholYavanTV.xcodeproj -scheme KaholYavanTV -sdk appletvsimulator \
+            -destination 'generic/platform=tvOS Simulator' -configuration Release CODE_SIGNING_ALLOWED=NO build -quiet
+
+      - name: Signing
+        if: env.HAS_APPLE == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q "pyjwt[crypto]" requests
+          keep="$RUNNER_TEMP/keep"
+          git fetch -q --depth 1 origin apple-signing && git worktree add -q "$keep" FETCH_HEAD || git worktree add -q --detach --no-checkout "$keep"
+          export SIGNING_KEY_FILE="$keep/signing-key.enc"
+          old=$(shasum "$SIGNING_KEY_FILE" 2>/dev/null || true)
+          status=0; "$RUNNER_TEMP/py/bin/python" tool/apple_signing.py || status=$?
+          # Kept even when a later step failed: the certificate Apple made belongs to this key.
+          if [ -f "$SIGNING_KEY_FILE" ] && [ "$old" != "$(shasum "$SIGNING_KEY_FILE")" ]; then
+            cd "$keep"
+            git checkout -q --orphan apple-signing-new && git rm -rfq --cached . 2>/dev/null || true
+            git add -f signing-key.enc
+            git -c user.name="Apple build" -c user.email=noreply@github.com commit -qm "The Apple apps' signing key, encrypted"
+            git push -qf origin HEAD:apple-signing
+          fi
+          "$RUNNER_TEMP/py/bin/python" tool/apple_signing.py --write-key
+          exit $status
+
+      - name: iPhone and iPad – build and upload
+        if: env.HAS_APPLE == 'true'
+        run: |
+          flutter build ipa --release --build-number=$BUILD_NUMBER --export-options-plist=ExportOptions-ios.plist
+          xcrun altool --upload-app -t ios -f build/ios/ipa/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Apple TV – build and upload
+        if: env.HAS_APPLE == 'true'
         run: |
           cd tvos
-          xcodebuild -project KaholYavanTV.xcodeproj -scheme KaholYavanTV -sdk appletvsimulator \
-            -destination 'generic/platform=tvOS Simulator' -configuration Release CODE_SIGNING_ALLOWED=NO build | tail -40
-          exit ${PIPESTATUS[0]}
+          xcodebuild -project KaholYavanTV.xcodeproj -scheme KaholYavanTV -sdk appletvos -configuration Release \
+            -archivePath "$RUNNER_TEMP/tv.xcarchive" archive -quiet \
+            CURRENT_PROJECT_VERSION=$BUILD_NUMBER CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$APPLE_TEAM" \
+            PROVISIONING_PROFILE_SPECIFIER="$TV_PROFILE" CODE_SIGN_IDENTITY="Apple Distribution"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/tv.xcarchive" -exportPath "$RUNNER_TEMP/tv" \
+            -exportOptionsPlist ../ExportOptions-tvos.plist
+          xcrun altool --upload-app -t appletvos -f "$RUNNER_TEMP"/tv/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
