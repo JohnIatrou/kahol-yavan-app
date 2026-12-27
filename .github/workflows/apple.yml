@@ -1,0 +1,36 @@
+# Builds the Apple apps: iPhone + iPad (Flutter, ios/) and Apple TV (SwiftUI, tvos/).
+# Both use the bundle id com.chagil.kaholYavanRadioApp, so they are one app in the App Store.
+# For now it only checks that both build; signing and the upload to TestFlight come next.
+name: Apple
+
+on:
+  push:
+    branches: [main, apple-tv-draft]
+    paths: ['ios/**', 'tvos/**', 'lib/**', 'pubspec.*', '.github/workflows/apple.yml']
+  workflow_dispatch:
+
+jobs:
+  iphone:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign --build-number=$((100 + GITHUB_RUN_NUMBER))
+
+  apple-tv:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: cd tvos && xcodegen generate
+      - name: Build for the Apple TV simulator
+        run: |
+          cd tvos
+          xcodebuild -project KaholYavanTV.xcodeproj -scheme KaholYavanTV -sdk appletvsimulator \
+            -destination 'generic/platform=tvOS Simulator' -configuration Release CODE_SIGNING_ALLOWED=NO build | tail -40
+          exit ${PIPESTATUS[0]}
