@@ -41,6 +41,8 @@ def call(method, path, body=None, ok_conflict=False, **params):
     if r.status_code >= 400:
         errs = r.json().get("errors", []) if r.content else []
         text = "; ".join((e.get("detail") or e.get("title", "")) for e in errs)
+        import json as _j
+        print(_j.dumps(errs, ensure_ascii=False)[:4000])
         for e in errs:
             for k, more in (e.get("meta", {}).get("associatedErrors") or {}).items():
                 for m in more:
