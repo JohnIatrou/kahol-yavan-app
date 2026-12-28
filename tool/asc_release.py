@@ -188,7 +188,28 @@ def submit(v, platform):
     print(f"{platform}: version {v['attributes']['versionString']} sent to Apple's review.")
 
 
+def withdraw(platform):
+    """Takes a version back from Apple's review (it can be sent again), and waits until it can be edited."""
+    for x in call("GET", "reviewSubmissions", **{"filter[app]": APP, "filter[platform]": platform})["data"]:
+        if x["attributes"]["state"] in ("WAITING_FOR_REVIEW", "IN_REVIEW"):
+            call("PATCH", f"reviewSubmissions/{x['id']}", {"data": {"type": "reviewSubmissions", "id": x["id"], "attributes": {"canceled": True}}})
+            print(f"{platform}: taken back from review.")
+    for _ in range(60):
+        v = version(platform, os.environ["VERSION"])
+        if v["attributes"]["appStoreState"] in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"):
+            return v
+        time.sleep(10)
+    die(f"{platform}: the version did not come back from review.")
+
+
 def main():
+    if "--replace-ipad" in sys.argv:
+        if not list(pathlib.Path(os.environ["IPAD_SHOTS"]).glob("*.png")):
+            die("No iPad screenshot.")
+        ios = withdraw("IOS")
+        screenshots(localization(ios), os.environ["IPAD_SHOTS"], "APP_IPAD_PRO_3GEN_129")
+        submit(ios, "IOS")
+        return
     number, build = os.environ["VERSION"], os.environ.get("BUILD_NUMBER", "")
     ios = version("IOS", number)
     tv = version("TV_OS", number)
