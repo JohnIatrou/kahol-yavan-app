@@ -103,6 +103,8 @@ jobs:
       # Apple asks for at least one 13-inch iPad screenshot before a review.
       - name: iPad screenshot from the simulator
         if: env.HAS_APPLE == 'true'
+        timeout-minutes: 25
+        continue-on-error: true # a screenshot already in App Store Connect stays there
         run: |
           flutter build ios --simulator --debug --build-number=$BUILD_NUMBER
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if 'iPad Pro 13' in d['name'] or 'iPad Pro (12.9' in d['name']][-1])")
@@ -151,7 +153,10 @@ jobs:
           "$RUNNER_TEMP/py/bin/python" tool/asc_release.py
 
       - name: Apple TV screenshot from the simulator
-        if: env.HAS_APPLE == 'true'
+        # The tvOS simulator does not start on the Intel Macs.
+        if: env.HAS_APPLE == 'true' && runner.arch == 'ARM64'
+        timeout-minutes: 25
+        continue-on-error: true # a screenshot already in App Store Connect stays there
         run: |
           cd tvos
           xcodebuild -project KaholYavanTV.xcodeproj -scheme KaholYavanTV -sdk appletvsimulator -configuration Release \
