@@ -117,6 +117,46 @@ def tv_screenshots(loc, folder):
         print(f"Apple TV screenshot {f.name} uploaded.")
 
 
+def screenshots(loc, folder, kind):
+    shots = sorted(pathlib.Path(folder).glob("*.png")) if folder else []
+    if not shots:
+        return
+    sets = call("GET", f"appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")["data"]
+    s = next((x for x in sets if x["attributes"]["screenshotDisplayType"] == kind), None)
+    if s is None:
+        s = call("POST", "appScreenshotSets", {"data": {"type": "appScreenshotSets", "attributes": {"screenshotDisplayType": kind},
+                 "relationships": {"appStoreVersionLocalization": rel("appStoreVersionLocalizations", loc["id"])}}})["data"]
+    for old in call("GET", f"appScreenshotSets/{s['id']}/appScreenshots")["data"]:
+        call("DELETE", f"appScreenshots/{old['id']}")
+    for f in shots:
+        raw = f.read_bytes()
+        a = call("POST", "appScreenshots", {"data": {"type": "appScreenshots", "attributes": {"fileName": f.name, "fileSize": len(raw)},
+                 "relationships": {"appScreenshotSet": rel("appScreenshotSets", s["id"])}}})["data"]
+        for op in a["attributes"]["uploadOperations"]:
+            part = raw[op["offset"]:op["offset"] + op["length"]]
+            requests.request(op["method"], op["url"], data=part, headers={h["name"]: h["value"] for h in op["requestHeaders"]}, timeout=120).raise_for_status()
+        call("PATCH", f"appScreenshots/{a['id']}", {"data": {"type": "appScreenshots", "id": a["id"],
+             "attributes": {"uploaded": True, "sourceFileChecksum": hashlib.md5(raw).hexdigest()}}})
+        print(f"{kind} screenshot {f.name} uploaded.")
+
+
+def app_info():
+    """What Apple now asks before a review: the Apple TV privacy text and the new age-rating question."""
+    infos = call("GET", f"apps/{APP}/appInfos")["data"]
+    info = next((i for i in infos if i["attributes"].get("appStoreState") in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", None)), infos[0])
+    for loc in call("GET", f"appInfos/{info['id']}/appInfoLocalizations")["data"]:
+        a = loc["attributes"]
+        if not a.get("privacyPolicyText"):
+            url = a.get("privacyPolicyUrl") or "https://leylotyavan.co.il/"
+            call("PATCH", f"appInfoLocalizations/{loc['id']}", {"data": {"type": "appInfoLocalizations", "id": loc["id"], "attributes": {
+                "privacyPolicyText": f"מדיניות הפרטיות של רדיו כחול יוון נמצאת באתר: {url}"}}})
+            print(f"Privacy text set ({a.get('locale')}).")
+    rating = call("GET", f"appInfos/{info['id']}/ageRatingDeclaration")["data"]
+    if rating["attributes"].get("socialMedia") is None:
+        call("PATCH", f"ageRatingDeclarations/{rating['id']}", {"data": {"type": "ageRatingDeclarations", "id": rating["id"], "attributes": {"socialMedia": False}}})
+        print("Age rating: not a social network.")
+
+
 def attach_build(v, platform, number):
     for _ in range(60):
         builds = call("GET", "builds", **{"filter[app]": APP, "filter[version]": number, "filter[preReleaseVersion.platform]": platform,
@@ -161,6 +201,8 @@ def main():
             attach_build(ios, "IOS", build)
             attach_build(tv, "TV_OS", build)
     if "--submit" in sys.argv:
+        app_info()
+        screenshots(localization(ios), os.environ.get("IPAD_SHOTS"), "APP_IPAD_PRO_3GEN_129")
         submit(ios, "IOS")
         submit(tv, "TV_OS")
 

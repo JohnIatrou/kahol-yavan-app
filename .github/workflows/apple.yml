@@ -24,7 +24,7 @@ on:
 
 concurrency:
   group: apple
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   HAS_APPLE: ${{ secrets.ASC_KEY_P8 != '' }}
@@ -95,6 +95,31 @@ jobs:
           flutter build ios --release --no-codesign --build-number=$BUILD_NUMBER
           cd tvos && xcodebuild -project KaholYavanTV.xcodeproj -scheme KaholYavanTV -sdk appletvsimulator \
             -destination 'generic/platform=tvOS Simulator' -configuration Release CODE_SIGNING_ALLOWED=NO build -quiet
+
+      # Apple asks for at least one 13-inch iPad screenshot before a review.
+      - name: iPad screenshot from the simulator
+        if: env.HAS_APPLE == 'true'
+        run: |
+          flutter build ios --simulator --debug --build-number=$BUILD_NUMBER
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if 'iPad Pro 13' in d['name'] or 'iPad Pro (12.9' in d['name']][-1])")
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
+          xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+          xcrun simctl install "$id" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$id" com.chagil.kaholYavanRadioApp
+          sleep 60
+          mkdir -p "$RUNNER_TEMP/ipadshots"
+          xcrun simctl io "$id" screenshot "$RUNNER_TEMP/ipadshots/ipad-1.png"
+          sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/ipadshots/ipad-1.png"
+          sips -s format jpeg -s formatOptions 60 -Z 1100 "$RUNNER_TEMP/ipadshots/ipad-1.png" --out small.jpg > /dev/null
+          echo "SHOT-BEGIN ipad"; base64 -b 180 -i small.jpg; echo "SHOT-END"
+          xcrun simctl shutdown "$id"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-screenshot-${{ env.BUILD_NUMBER }}
+          path: ${{ runner.temp }}/ipadshots/*.png
+          if-no-files-found: ignore
 
       - name: Signing
         if: env.HAS_APPLE == 'true'
@@ -172,5 +197,6 @@ jobs:
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           TV_SHOTS: ${{ runner.temp }}/tvshots
+          IPAD_SHOTS: ${{ runner.temp }}/ipadshots
         run: |
           "$RUNNER_TEMP/py/bin/python" tool/asc_release.py --prepare ${{ inputs.submit && '--submit' || '' }}
