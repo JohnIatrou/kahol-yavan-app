@@ -12,6 +12,11 @@ on:
     branches: [main, apple-tv-draft]
     paths: ['ios/**', 'tvos/**', 'lib/**', 'pubspec.*', 'tool/apple_signing.py', '.github/workflows/apple.yml']
   workflow_dispatch:
+    inputs:
+      submit:
+        description: Send version 6.1.1 to Apple's review after the upload
+        type: boolean
+        default: false
 
 concurrency:
   group: apple
@@ -21,6 +26,7 @@ env:
   HAS_APPLE: ${{ secrets.ASC_KEY_P8 != '' }}
   ASC_KEY_ID: RH6H243QWL
   ASC_ISSUER_ID: 72e681cc-c11e-4331-855e-8339b7d14aab
+  VERSION: 6.1.1
 
 jobs:
   key:
@@ -41,7 +47,7 @@ jobs:
   build:
     needs: key
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 150
     permissions:
       contents: write # keeps the encrypted signing key (branch apple-signing)
     steps:
@@ -90,13 +96,42 @@ jobs:
             git push -qf origin HEAD:apple-signing
           fi
           "$RUNNER_TEMP/py/bin/python" tool/apple_signing.py --write-key
-          exit $status
+          [ $status = 0 ] || exit $status
+          # The version on both platforms; making the Apple TV one adds Apple TV to the app, which its upload needs.
+          "$RUNNER_TEMP/py/bin/python" tool/asc_release.py
+
+      - name: Apple TV screenshot from the simulator
+        if: env.HAS_APPLE == 'true'
+        run: |
+          cd tvos
+          xcodebuild -project KaholYavanTV.xcodeproj -scheme KaholYavanTV -sdk appletvsimulator -configuration Release \
+            -destination 'generic/platform=tvOS Simulator' -derivedDataPath "$RUNNER_TEMP/tvsim" CODE_SIGNING_ALLOWED=NO build -quiet
+          app=$(find "$RUNNER_TEMP/tvsim" -name KaholYavanTV.app -path '*appletvsimulator*' | head -1)
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'tvOS' in r for d in l if '4K' in d['name']][-1])")
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" "$app"
+          xcrun simctl launch "$id" com.chagil.kaholYavanRadioApp
+          sleep 50
+          mkdir -p "$RUNNER_TEMP/tvshots"
+          xcrun simctl io "$id" screenshot "$RUNNER_TEMP/tvshots/tv-1.png"
+          sips -s format jpeg -s formatOptions 60 -Z 1100 "$RUNNER_TEMP/tvshots/tv-1.png" --out small.jpg > /dev/null
+          echo "SHOT-BEGIN tv"; base64 -b 180 -i small.jpg; echo "SHOT-END"
+          xcrun simctl spawn "$id" launchctl list | grep -q kaholYavanRadioApp || { echo "::error::The Apple TV app closed by itself."; exit 1; }
+          xcrun simctl shutdown "$id"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apple-tv-screenshot-${{ env.BUILD_NUMBER }}
+          path: ${{ runner.temp }}/tvshots/*.png
+          if-no-files-found: ignore
 
       - name: iPhone and iPad – build and upload
         if: env.HAS_APPLE == 'true'
         run: |
           flutter build ipa --release --build-number=$BUILD_NUMBER --export-options-plist=ExportOptions-ios.plist
-          xcrun altool --upload-app -t ios -f build/ios/ipa/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          xcrun altool --upload-app -t ios -f build/ios/ipa/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee altool.log
+          grep -q "UPLOAD SUCCEEDED" altool.log || { echo "::error::The iPhone upload failed."; exit 1; }
 
       - name: Apple TV – build and upload
         if: env.HAS_APPLE == 'true'
@@ -108,4 +143,13 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="$TV_PROFILE" CODE_SIGN_IDENTITY="Apple Distribution"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/tv.xcarchive" -exportPath "$RUNNER_TEMP/tv" \
             -exportOptionsPlist ../ExportOptions-tvos.plist
-          xcrun altool --upload-app -t appletvos -f "$RUNNER_TEMP"/tv/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          xcrun altool --upload-app -t appletvos -f "$RUNNER_TEMP"/tv/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee altool.log
+          grep -q "UPLOAD SUCCEEDED" altool.log || { echo "::error::The Apple TV upload failed."; exit 1; }
+
+      - name: Version page in App Store Connect
+        if: env.HAS_APPLE == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TV_SHOTS: ${{ runner.temp }}/tvshots
+        run: |
+          "$RUNNER_TEMP/py/bin/python" tool/asc_release.py --prepare ${{ inputs.submit && '--submit' || '' }}
