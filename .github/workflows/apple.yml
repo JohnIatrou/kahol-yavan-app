@@ -17,6 +17,10 @@ on:
         description: Send version 6.1.1 to Apple's review after the upload
         type: boolean
         default: false
+      mac:
+        description: Mac runner (macos-15 is Apple silicon; macos-15-intel when those are short)
+        type: string
+        default: macos-15
       submit_only:
         description: Only send the version already prepared to Apple's review (no build, no Mac)
         type: boolean
@@ -67,7 +71,7 @@ jobs:
   build:
     needs: key
     if: ${{ !inputs.submit_only }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     timeout-minutes: 150
     permissions:
       contents: write # keeps the encrypted signing key (branch apple-signing)
