@@ -41,6 +41,10 @@ def call(method, path, body=None, ok_conflict=False, **params):
     if r.status_code >= 400:
         errs = r.json().get("errors", []) if r.content else []
         text = "; ".join((e.get("detail") or e.get("title", "")) for e in errs)
+        for e in errs:
+            for k, more in (e.get("meta", {}).get("associatedErrors") or {}).items():
+                for m in more:
+                    print(f"::error::{m.get('code', '')}: {m.get('detail') or m.get('title', '')}")
         if ok_conflict and r.status_code == 409:
             print(f"::warning::{method} {path}: {text}")
             return {}
@@ -130,10 +134,14 @@ def attach_build(v, platform, number):
 
 
 def submit(v, platform):
-    sub = call("POST", "reviewSubmissions", {"data": {"type": "reviewSubmissions", "attributes": {"platform": platform},
+    open_ = [x for x in call("GET", "reviewSubmissions", **{"filter[app]": APP, "filter[platform]": platform})["data"]
+             if x["attributes"]["state"] in ("READY_FOR_REVIEW", "UNRESOLVED_ISSUES")]
+    sub = open_[0] if open_ else call("POST", "reviewSubmissions", {"data": {"type": "reviewSubmissions", "attributes": {"platform": platform},
                "relationships": {"app": rel("apps", APP)}}})["data"]
-    call("POST", "reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems",
-         "relationships": {"reviewSubmission": rel("reviewSubmissions", sub["id"]), "appStoreVersion": rel("appStoreVersions", v["id"])}}})
+    items = call("GET", f"reviewSubmissions/{sub['id']}/items")["data"]
+    if not items:
+        call("POST", "reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems",
+             "relationships": {"reviewSubmission": rel("reviewSubmissions", sub["id"]), "appStoreVersion": rel("appStoreVersions", v["id"])}}})
     call("PATCH", f"reviewSubmissions/{sub['id']}", {"data": {"type": "reviewSubmissions", "id": sub["id"], "attributes": {"submitted": True}}})
     print(f"{platform}: version {v['attributes']['versionString']} sent to Apple's review.")
 
