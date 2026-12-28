@@ -17,6 +17,10 @@ on:
         description: Send version 6.1.1 to Apple's review after the upload
         type: boolean
         default: false
+      submit_only:
+        description: Only send the version already prepared to Apple's review (no build, no Mac)
+        type: boolean
+        default: false
 
 concurrency:
   group: apple
@@ -44,8 +48,25 @@ jobs:
           "$RUNNER_TEMP/py/bin/pip" install -q "pyjwt[crypto]" requests
           "$RUNNER_TEMP/py/bin/python" tool/apple_signing.py --check
 
+  # Sends what is already uploaded and attached; needs no Mac, which can wait long in GitHub's queue.
+  submit:
+    needs: key
+    if: inputs.submit_only && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send version ${{ env.VERSION }} to Apple's review
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q "pyjwt[crypto]" requests
+          "$RUNNER_TEMP/py/bin/python" tool/asc_release.py --submit
+
   build:
     needs: key
+    if: ${{ !inputs.submit_only }}
     runs-on: macos-15
     timeout-minutes: 150
     permissions:
