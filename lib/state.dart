@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'api.dart';
 import 'audio.dart';
+import 'channels.dart';
 
 /// What every screen reads: the site's settings, the radio board (refreshed every 20 seconds) and the shows.
 class AppState extends ChangeNotifier {
@@ -18,8 +19,11 @@ class AppState extends ChangeNotifier {
   bool offline = false;
   Timer? _timer;
 
+  /// The music channels and the song on each.
+  final channels = ChannelsState();
+
   Future<void> start() async {
-    await Future.wait([_loadConfig(), refreshStudio(), loadShows()]);
+    await Future.wait([_loadConfig(), refreshStudio(), loadShows(), _loadChannels()]);
     _timer = Timer.periodic(const Duration(seconds: 20), (_) => refreshStudio());
   }
 
@@ -31,6 +35,11 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       // The fallback settings keep the stream playing.
     }
+  }
+
+  Future<void> _loadChannels() async {
+    await channels.load();
+    audio.setChannels(channels.channels);
   }
 
   Future<void> refreshStudio() async {
@@ -70,6 +79,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    channels.dispose();
     super.dispose();
   }
 }

@@ -7,10 +7,12 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:just_audio/just_audio.dart';
 
 import 'api.dart';
+import 'channels.dart';
 import 'config.dart';
 import 'downloads.dart';
 
 const kLiveId = 'live';
+const kChannelPrefix = 'ch-';
 const _kArchiveId = 'archive';
 const _kShowPrefix = 'show-';
 const _kEpisodePrefix = 'ep-';
@@ -74,16 +76,59 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
   Episode? _episode;
 
   AudioPlayer get player => _player;
-  bool get isLive => mediaItem.value?.id == kLiveId;
+  /// The main broadcast or one of the channels: a stream that can't be paused or wound.
+  bool get isLive => isMain || channel != null;
+
+  /// The main broadcast (not a channel).
+  bool get isMain => mediaItem.value?.id == kLiveId;
   Episode? get episode => isLive ? null : _episode;
+
+  /// The channel that plays now, if one does.
+  Channel? get channel {
+    final id = mediaItem.value?.id ?? '';
+    return id.startsWith(kChannelPrefix) ? _channel : null;
+  }
+
+  Channel? _channel;
 
   void setConfig(AppConfig c) => _config = c;
 
+  List<Channel> _channels = kChannels;
+  void setChannels(List<Channel> list) => _channels = list;
+
   Future<void> playLive({Song? now, String program = ''}) {
     _episode = null;
+    _channel = null;
     _resumeAt = null;
     return _start(_liveItem(now, program), _config.stream);
   }
+
+  /// A channel takes 10 listeners at a time; when it is full the server refuses, and the main broadcast plays
+  /// instead, as on the site. [fullChannel] then names it for a moment.
+  Future<void> playChannel(Channel c, {Song? now}) async {
+    _episode = null;
+    _channel = c;
+    _resumeAt = null;
+    _channelFirstLoad = true;
+    await _start(_channelItem(c, now), c.stream);
+  }
+
+  final fullChannel = ValueNotifier<Channel?>(null);
+  bool _channelFirstLoad = false;
+
+  /// The song on the channel changed: update the lock screen / notification.
+  void updateChannel(Channel c, Song? now) {
+    if (channel?.id == c.id) mediaItem.add(_channelItem(c, now));
+  }
+
+  MediaItem _channelItem(Channel c, Song? now) => MediaItem(
+        id: '$kChannelPrefix${c.id}',
+        title: now?.title.isNotEmpty == true ? now!.title : c.name,
+        artist: now?.artist.isNotEmpty == true ? now!.artist : c.name,
+        album: c.name,
+        artUri: c.logo.isNotEmpty ? Uri.tryParse(c.logo) : null,
+        isLive: true,
+      );
 
   // Bumped on every switch, so a slow load of an earlier choice can't start playing over the newer one.
   int _switch = 0;
@@ -99,20 +144,30 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
       await _player.stop();
       if (mine != _switch) return;
       // A downloaded episode plays from the phone, with no connection needed.
-      final local = item.id != kLiveId && _episode != null ? Downloads.instance.sourceFor(_episode!) : null;
+      final local = item.isLive != true && _episode != null ? Downloads.instance.sourceFor(_episode!) : null;
       if (local != null) {
         await _player.setAudioSource(local, initialPosition: at);
       } else {
         await _player.setUrl(url, initialPosition: at);
       }
       if (mine != _switch) return;
+      _channelFirstLoad = false;
       unawaited(_player.play().catchError((Object _) => _lost()));
     } catch (_) {
-      if (mine == _switch) _lost();
+      if (mine != _switch) return;
+      final c = channel;
+      if (c != null && _channelFirstLoad) {
+        _channelFirstLoad = false;
+        fullChannel.value = c;
+        Timer(const Duration(seconds: 8), () => fullChannel.value = null);
+        unawaited(playLive());
+        return;
+      }
+      _lost();
     }
   }
 
-  String get _url => isLive ? _config.stream : _episode?.audio ?? '';
+  String get _url => channel?.stream ?? (isMain ? _config.stream : _episode?.audio ?? '');
 
   /// The audio stopped coming (no network, the server dropped the stream, a load failed): try again in a moment,
   /// a little longer each time, up to 15 seconds apart, for as long as the listener wants to hear.
@@ -263,11 +318,12 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
 
   /// The song on air changed: update the lock screen / notification while the live stream plays.
   void updateLive(Song? now, String program) {
-    if (isLive) mediaItem.add(_liveItem(now, program));
+    if (isMain) mediaItem.add(_liveItem(now, program));
   }
 
   Future<void> playEpisode(Episode e) {
     _episode = e;
+    _channel = null;
     _resumeAt = null;
     return _start(_episodeItem(e), e.audio);
   }
@@ -305,6 +361,7 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
             playable: true,
             isLive: true,
           ),
+          for (final c in _channels) _channelItem(c, null),
           const MediaItem(id: _kArchiveId, title: 'ארכיון התוכניות', playable: false),
         ];
       }
@@ -340,6 +397,8 @@ class RadioHandler extends BaseAudioHandler with SeekHandler {
     final e = _episodes[mediaId];
     if (e != null) return playEpisode(e);
     if (mediaId == kLiveId) return playLive();
+    final c = _channels.where((c) => '$kChannelPrefix${c.id}' == mediaId).firstOrNull;
+    if (c != null) return playChannel(c);
   }
 
   // The car's voice search ("play Kahol Yavan") starts the live stream.
