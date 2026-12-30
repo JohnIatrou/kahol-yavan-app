@@ -23,11 +23,9 @@ from apple_signing import token  # noqa: E402
 API = "https://api.appstoreconnect.apple.com/v1/"
 APP = "1585558940"
 LOCALE = "he"
-WHATS_NEW = """חדש: הורדת פרקים ופלייליסטים להאזנה בלי אינטרנט ובמצב טיסה, עם ניהול ומחיקה של ההורדות
-הנגן חוזר לנגן אחרי שיחה או אחרי אפליקציה אחרת שהשמיעה צליל
-תיקון: ההודעה "אין חיבור" נעלמת כשהשידור חוזר
-כותרת חדשה: כחול יוון פלוס
-חדש: אפליקציה ל-Apple TV"""
+WHATS_NEW = os.environ.get("WHATS_NEW") or """חדש: ארבעת ערוצי כחול יוון מתחת לנגן: קלאסיקות, להיטים, מיקסים ושירי אהבה, עם השיר שמתנגן בכל ערוץ
+הורדת פרקים ופלייליסטים להאזנה בלי אינטרנט ובמצב טיסה
+הנגן חוזר לנגן אחרי שיחה או אחרי אפליקציה אחרת שהשמיעה צליל"""
 
 
 def die(msg):
@@ -118,8 +116,10 @@ def tv_screenshots(loc, folder):
 
 
 def screenshots(loc, folder, kind):
-    shots = sorted(pathlib.Path(folder).glob("*.png")) if folder else []
+    # A white page (the app not drawn yet) compresses to a small file: keep the screenshot already there instead.
+    shots = [f for f in sorted(pathlib.Path(folder).glob("*.png")) if f.stat().st_size > 600_000] if folder else []
     if not shots:
+        print(f"::warning::No usable {kind} screenshot given; the one in App Store Connect stays.")
         return
     sets = call("GET", f"appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")["data"]
     s = next((x for x in sets if x["attributes"]["screenshotDisplayType"] == kind), None)
@@ -211,6 +211,19 @@ def main():
         submit(ios, "IOS")
         return
     number, build = os.environ["VERSION"], os.environ.get("BUILD_NUMBER", "")
+    platforms = os.environ.get("PLATFORMS", "IOS,TV_OS")
+    if "TV_OS" not in platforms:
+        # The iPhone/iPad only: Apple TV keeps its own version (maybe still in review).
+        ios = version("IOS", number)
+        print(f"Versions: iPhone {number} {ios['attributes']['appStoreState']}.")
+        if "--prepare" in sys.argv:
+            localization(ios)
+            if build:
+                attach_build(ios, "IOS", build)
+        if "--submit" in sys.argv:
+            screenshots(localization(ios), os.environ.get("IPAD_SHOTS"), "APP_IPAD_PRO_3GEN_129")
+            submit(ios, "IOS")
+        return
     ios = version("IOS", number)
     tv = version("TV_OS", number)
     print(f"Versions: iPhone {ios['attributes']['appStoreState']}, Apple TV {tv['attributes']['appStoreState']}.")

@@ -21,6 +21,14 @@ on:
         description: Mac runner (macos-15 is Apple silicon; macos-15-intel when those are short)
         type: string
         default: macos-15
+      version:
+        description: The version to make at Apple
+        type: string
+        default: 6.1.1
+      ios_only:
+        description: iPhone and iPad only (Apple TV keeps its version)
+        type: boolean
+        default: false
       status_only:
         description: Only show where version 6.1.1 stands at Apple (in review, approved…)
         type: boolean
@@ -42,7 +50,8 @@ env:
   HAS_APPLE: ${{ secrets.ASC_KEY_P8 != '' }}
   ASC_KEY_ID: RH6H243QWL
   ASC_ISSUER_ID: 72e681cc-c11e-4331-855e-8339b7d14aab
-  VERSION: 6.1.1
+  VERSION: ${{ inputs.version || '6.1.1' }}
+  PLATFORMS: ${{ inputs.ios_only && 'IOS' || 'IOS,TV_OS' }}
 
 jobs:
   key:
@@ -221,7 +230,7 @@ jobs:
 
       - name: Apple TV screenshot from the simulator
         # The tvOS simulator does not start on the Intel Macs.
-        if: env.HAS_APPLE == 'true' && runner.arch == 'ARM64'
+        if: env.HAS_APPLE == 'true' && runner.arch == 'ARM64' && !inputs.ios_only
         timeout-minutes: 25
         continue-on-error: true # a screenshot already in App Store Connect stays there
         run: |
@@ -256,7 +265,7 @@ jobs:
           grep -q "UPLOAD SUCCEEDED" altool.log || { echo "::error::The iPhone upload failed."; exit 1; }
 
       - name: Apple TV – build and upload
-        if: env.HAS_APPLE == 'true'
+        if: env.HAS_APPLE == 'true' && !inputs.ios_only
         run: |
           cd tvos
           xcodebuild -project KaholYavanTV.xcodeproj -scheme KaholYavanTV -sdk appletvos -configuration Release \
