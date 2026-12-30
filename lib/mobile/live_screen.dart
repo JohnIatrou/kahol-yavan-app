@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../config.dart';
 import '../schedule.dart';
 import '../theme.dart';
+import '../widgets/channels_ui.dart';
 import '../widgets/common.dart';
 import '../widgets/downloads_ui.dart';
 import '../widgets/playlists.dart';
@@ -30,6 +31,7 @@ class LiveScreen extends StatelessWidget {
             children: [
               const LivePlayerCard(),
               const SizedBox(height: 16),
+              const ChannelsPanel(),
               ArchiveStrip(onAll: () => context.findAncestorStateOfType<MobileHomeState>()?.showTab(1)),
               const PlaylistsStrip(inset: 0),
               const SizedBox(height: 8),
@@ -208,7 +210,7 @@ class LivePlayButton extends StatelessWidget {
       stream: audio.playbackState,
       builder: (context, snap) {
         final ps = snap.data;
-        final live = audio.isLive;
+        final live = audio.isMain;
         final playing = live && (ps?.playing ?? false);
         final loading = live &&
             (ps?.processingState == AudioProcessingState.loading || ps?.processingState == AudioProcessingState.buffering);

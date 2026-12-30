@@ -6,6 +6,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../channels.dart';
+import '../widgets/channels_ui.dart';
 import '../widgets/common.dart';
 import '../widgets/news.dart';
 import '../widgets/playlists.dart';
@@ -35,6 +37,7 @@ class TvHome extends StatelessWidget {
                 children: [
                   const _Hero(),
                   const SizedBox(height: 20),
+                  const _Channels(),
                   // The latest episodes of all shows: the archive, newest first.
                   const _LatestEpisodes(),
                   const _Playlists(),
@@ -254,7 +257,7 @@ class _TvLiveButton extends StatelessWidget {
     return StreamBuilder<PlaybackState>(
       stream: audio.playbackState,
       builder: (context, snap) {
-        final playing = audio.isLive && (snap.data?.playing ?? false);
+        final playing = audio.isMain && (snap.data?.playing ?? false);
         // Back up to the player: scroll to the very top, so the song's cover isn't cut off under the news line.
         return Focus(
           canRequestFocus: false,
@@ -360,6 +363,76 @@ class _ScheduleCard extends StatelessWidget {
           ),
         ]),
       ),
+    );
+  }
+}
+
+/// "ערוצי כחול יוון" right under the player: OK plays a channel, OK again stops it.
+class _Channels extends StatelessWidget {
+  const _Channels();
+
+  @override
+  Widget build(BuildContext context) {
+    final audio = Scope.of(context).audio;
+    return ChannelsWatcher(
+      builder: (context) {
+        final ch = Scope.of(context).state.channels;
+        return StreamBuilder<PlaybackState>(
+          stream: audio.playbackState,
+          builder: (context, snap) {
+            final playing = snap.data?.playing ?? false;
+            return TvRow(
+              title: 'ערוצי כחול יוון',
+              height: 216,
+              children: [
+                for (final c in ch.channels)
+                  TvFocusable(
+                    radius: 20,
+                    onPressed: () => audio.channel?.id == c.id && playing ? audio.pause() : audio.playChannel(c, now: ch.now[c.id]),
+                    child: _TvChannelCard(channel: c, line: channelLine(ch, c), on: audio.channel?.id == c.id && playing),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _TvChannelCard extends StatelessWidget {
+  const _TvChannelCard({required this.channel, required this.line, required this.on});
+  final Channel channel;
+  final String line;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      // Four cards fit across the screen (960 points wide on a TV), so every channel shows at once.
+      width: 192,
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
+      decoration: BoxDecoration(
+        color: on ? Ly.aegean : Ly.card,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(children: [
+        ChannelLogo(channel: channel, size: 104),
+        const SizedBox(height: 6),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          if (on) const Padding(padding: EdgeInsetsDirectional.only(end: 8), child: Icon(Icons.graphic_eq_rounded, color: Ly.sky, size: 26)),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(channel.label, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+            ),
+          ),
+        ]),
+        // Song names are Latin: cut them at their end, on the right.
+        Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+            textDirection: line.startsWith('עכשיו') ? TextDirection.rtl : TextDirection.ltr,
+            style: const TextStyle(color: Ly.muted, fontSize: 14)),
+      ]),
     );
   }
 }

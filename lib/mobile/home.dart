@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../config.dart';
 import '../theme.dart';
+import '../widgets/channels_ui.dart';
 import '../widgets/common.dart';
 import '../widgets/plus.dart';
 import '../widgets/news.dart';
@@ -102,7 +103,8 @@ class MiniPlayer extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                   child: Row(children: [
-                    if (item.isLive == true) const LiveBadge() else Artwork(url: item.artUri?.toString() ?? '', size: 40, radius: 8, seed: item.title),
+                    if (audio.channel != null) ChannelLogo(channel: audio.channel!, size: 42)
+                    else if (item.isLive == true) const LiveBadge() else Artwork(url: item.artUri?.toString() ?? '', size: 40, radius: 8, seed: item.title),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

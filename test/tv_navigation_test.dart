@@ -54,10 +54,18 @@ void main() {
     // Starts on the big play button.
     expect(focusedText(tester), isEmpty);
 
+    // Down: the channels, on the first one.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(focusedText(tester), startsWith('CLASSICS'), reason: 'down from the play button lands on the first channel');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusedText(tester), startsWith('HITS'), reason: 'arrows move along the channels');
+
     // Down: the archive row ("ארכיון תכניות", the latest episodes), on its first card, not the nearest one.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
-    expect(focusedText(tester), startsWith(episodes[0].title), reason: 'down from the play button lands on the first episode');
+    expect(focusedText(tester), startsWith(episodes[0].title), reason: 'down from the channels lands on the first episode');
 
     // RTL: the next episode is to the left.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
