@@ -21,6 +21,10 @@ on:
         description: Mac runner (macos-15 is Apple silicon; macos-15-intel when those are short)
         type: string
         default: macos-15
+      status_only:
+        description: Only show where version 6.1.1 stands at Apple (in review, approved…)
+        type: boolean
+        default: false
       ipad_only:
         description: Take a new iPad screenshot and put it in place of the one in review (the iPhone version is taken back and sent again)
         type: boolean
@@ -72,6 +76,21 @@ jobs:
           "$RUNNER_TEMP/py/bin/pip" install -q "pyjwt[crypto]" requests
           "$RUNNER_TEMP/py/bin/python" tool/asc_release.py --submit
 
+  status:
+    needs: key
+    if: inputs.status_only && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Where the version stands
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q "pyjwt[crypto]" requests
+          "$RUNNER_TEMP/py/bin/python" tool/asc_release.py
+
   ipad:
     needs: key
     if: inputs.ipad_only && github.event_name == 'workflow_dispatch'
@@ -118,7 +137,7 @@ jobs:
 
   build:
     needs: key
-    if: ${{ !inputs.submit_only && !inputs.ipad_only }}
+    if: ${{ !inputs.submit_only && !inputs.ipad_only && !inputs.status_only }}
     runs-on: ${{ inputs.mac || 'macos-15' }}
     timeout-minutes: 150
     permissions:
