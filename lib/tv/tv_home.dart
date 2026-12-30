@@ -383,7 +383,7 @@ class _Channels extends StatelessWidget {
             final playing = snap.data?.playing ?? false;
             return TvRow(
               title: 'ערוצי כחול יוון',
-              height: 224,
+              height: 216,
               children: [
                 for (final c in ch.channels)
                   TvFocusable(
@@ -409,20 +409,29 @@ class _TvChannelCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 250,
-      padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
+      // Four cards fit across the screen (960 points wide on a TV), so every channel shows at once.
+      width: 192,
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
       decoration: BoxDecoration(
         color: on ? Ly.aegean : Ly.card,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(children: [
-        ChannelLogo(channel: channel, size: 110),
+        ChannelLogo(channel: channel, size: 104),
         const SizedBox(height: 6),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           if (on) const Padding(padding: EdgeInsetsDirectional.only(end: 8), child: Icon(Icons.graphic_eq_rounded, color: Ly.sky, size: 26)),
-          Text(channel.label, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(channel.label, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+            ),
+          ),
         ]),
-        Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Ly.muted, fontSize: 14)),
+        // Song names are Latin: cut them at their end, on the right.
+        Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+            textDirection: line.startsWith('עכשיו') ? TextDirection.rtl : TextDirection.ltr,
+            style: const TextStyle(color: Ly.muted, fontSize: 14)),
       ]),
     );
   }

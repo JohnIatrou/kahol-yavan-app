@@ -130,7 +130,7 @@ class _ChannelCard extends StatelessWidget {
             Text(channel.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
             SizedBox(
               height: 18,
-              child: Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: onMain ? TextDirection.rtl : TextDirection.ltr,
+              child: Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, textDirection: onMain ? TextDirection.rtl : TextDirection.ltr,
                   style: const TextStyle(color: Ly.muted, fontSize: 12)),
             ),
             const SizedBox(height: 8),
